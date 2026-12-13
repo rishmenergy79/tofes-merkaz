@@ -261,7 +261,7 @@ th{font-size:12px;color:var(--muted);font-weight:700}
 const SB_URL="https://yajugfebxmehsiegoutp.supabase.co", SB_KEY="sb_publishable_ciuOALr09HjUe1MnIQn3OA_XV6bQiPc";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const ERR={bad_login:"שם משתמש או סיסמה שגויים.",weak_password:"הסיסמה צריכה להכיל לפחות 6 תווים.",not_authenticated:"החיבור פג. צריך להיכנס מחדש.",not_admin:"הפעולה מותרת למנהל-על בלבד.",user_exists:"כבר קיים משתמש בשם הזה.",bad_username:"שם המשתמש קצר מדי.",already_setup:"המערכת כבר הוגדרה. היכנס עם המשתמש הקיים.",self_lockout:"אי אפשר להסיר את הרשאת המנהל או לחסום את המשתמש שלך.",missing_prio:"חסר מזהה פריוריטי."};
+const ERR={bad_login:"שם משתמש או סיסמה שגויים.",weak_password:"הסיסמה צריכה להכיל לפחות 6 תווים.",not_authenticated:"החיבור פג. צריך להיכנס מחדש.",not_admin:"הפעולה מותרת למנהל-על בלבד.",user_exists:"כבר קיים משתמש בשם הזה.",bad_username:"שם המשתמש קצר מדי.",already_setup:"המערכת כבר הוגדרה. היכנס עם המשתמש הקיים.",self_lockout:"אי אפשר להסיר את הרשאת המנהל או לחסום את המשתמש שלך.",missing_prio:"חסר מזהה פריוריטי.",forbidden:"אין לך הרשאה לטופס הזה.",not_found:"הטופס לא נמצא.",too_many_attempts:"יותר מדי נסיונות כניסה. נסה שוב בעוד 15 דקות.",user_inactive:"המשתמש חסום. פנה למנהל-על."};
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem(k):localStorage.setItem(k,v)}catch(e){}}};
 let token=store.get("tm-token"), me=null, setupMode=false;
 
@@ -295,7 +295,9 @@ $("authForm").addEventListener("submit",async e=>{
   finally{$("aGo").disabled=false;}
 });
 function logoutLocal(){token=null;me=null;store.set("tm-token",null);showAuth();}
-$("logout").onclick=async()=>{const t=token;logoutLocal();if(t)rpc("tm_logout",{p_token:t}).catch(()=>{});};
+/* יציאה מפורשת: מוחקים גם את הטיוטה, הטופס הפתוח והתצוגה המקדימה (פרטי לקוחות) */
+function wipeLocalData(){try{clearForm();}catch(e){}store.set("tm-draft",null);current=null;pdfB64=null;const pr=$("print");if(pr)pr.innerHTML="";const rw=$("rows");if(rw)rw.innerHTML="";}
+$("logout").onclick=async()=>{const t=token;wipeLocalData();logoutLocal();if(t)rpc("tm_logout",{p_token:t}).catch(()=>{});};
 
 async function enter(){
   me=await rpc("tm_me",{p_token:token});
@@ -322,9 +324,16 @@ function setKind(k){kind=k;$("k-reg").setAttribute("aria-pressed",k==="רגיל"
 $("k-reg").onclick=()=>setKind("רגיל");$("k-sto").onclick=()=>setKind("אגירה");
 function collect(){const d={};FIELDS.forEach(f=>d[f]=$(f).value.trim());d.sep=radio("sep");d.pmeter=radio("pmeter");d.bstate=radio("bstate");d.kind=kind;return d;}
 let editId=null,editVersion=1;
-function saveDraft(){if(!editId)store.set("tm-draft",JSON.stringify(collect()))}
-function loadDraft(){let d=null;try{d=JSON.parse(store.get("tm-draft")||"null")}catch(e){}
-  if(d){FIELDS.forEach(f=>{if(d[f]!=null)$(f).value=d[f]});["sep","pmeter","bstate"].forEach(n=>{document.querySelectorAll(`input[name="${n}"]`).forEach(el=>{el.checked=el.value===d[n]})});if(d.kind)setKind(d.kind);}
+/* טיוטה מקומית: כוללת ת"ז של לקוחות, ולכן נשמרת עם חותמת זמן, פגה אחרי 7 ימים ונמחקת ביציאה */
+const DRAFT_TTL=7*24*3600*1000;
+function saveDraft(){if(!editId)store.set("tm-draft",JSON.stringify({v:2,at:Date.now(),d:collect()}))}
+function readDraft(){let o=null;try{o=JSON.parse(store.get("tm-draft")||"null")}catch(e){}
+  if(!o||typeof o!=="object")return null;
+  if(o.v===2){if(!(o.at>0)||Date.now()-o.at>DRAFT_TTL){store.set("tm-draft",null);return null;}return o.d||null;}
+  return o; /* פורמט ישן בלי תאריך: נטען פעם אחת ונשמר מחדש עם תאריך */
+}
+function loadDraft(){const d=readDraft();
+  if(d){FIELDS.forEach(f=>{if(d[f]!=null)$(f).value=d[f]});["sep","pmeter","bstate"].forEach(n=>{document.querySelectorAll(`input[name="${n}"]`).forEach(el=>{el.checked=el.value===d[n]})});if(d.kind)setKind(d.kind);saveDraft();}
   if(!$("date").value)$("date").value=today();}
 $("f").addEventListener("input",saveDraft);
 function fillForm(d){FIELDS.forEach(f=>$(f).value=d[f]??"");["sep","pmeter","bstate"].forEach(n=>{document.querySelectorAll(`input[name="${n}"]`).forEach(el=>{el.checked=el.value===d[n]})});setKind(d.kind||"רגיל");}
